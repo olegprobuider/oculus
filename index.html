@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Окулус — Web Browser Demo</title>
+<style>
+  :root{
+    --bg:#071322; --card:#0d1f2b; --accent:#6be0ff; --muted:#9fb4bf;
+    font-family: Inter, Roboto, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#03121a,#071322);color:#e8f7fb}
+  .wrap{max-width:1100px;margin:18px auto;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.04);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  header.canvas-area{height:160px;position:relative;background:transparent}
+  /* top controls overlap canvas */
+  .ui-top{position:absolute;left:18px;right:18px;top:12px;display:flex;align-items:center;gap:12px}
+  .brand{display:flex;align-items:center;gap:10px}
+  .logo{width:64px;height:64px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px;background:rgba(255,255,255,.04);backdrop-filter: blur(6px)}
+  .title{font-weight:800;font-size:20px}
+  .controls{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .btn{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.02);padding:8px 10px;border-radius:8px;color:var(--muted);font-weight:700;cursor:pointer}
+  .btn.primary{background:linear-gradient(90deg,var(--accent),#00bfff);color:#012;}
+  .address-bar{display:flex;gap:8px;align-items:center;padding:10px;border-radius:10px;background:rgba(0,0,0,.35);margin:12px 18px}
+  .address-input{flex:1;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.02);background:rgba(255,255,255,.02);color:#e8f7fb;font-size:14px}
+  .iframe-wrap{height:640px;background:linear-gradient(180deg,#041726,#031622);display:flex;flex-direction:column}
+  .tabs{display:flex;gap:8px;padding:8px 12px;align-items:center;overflow:auto}
+  .tab{padding:8px 12px;border-radius:8px;background:rgba(255,255,255,.02);cursor:pointer;border:1px solid rgba(255,255,255,.02);font-weight:700}
+  .tab.active{background:rgba(255,255,255,.06);box-shadow:0 6px 18px rgba(0,0,0,.6)}
+  iframe.content{flex:1;border:0;width:100%;height:100%;border-top:1px solid rgba(255,255,255,.02)}
+  .statusbar{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;font-size:13px;color:var(--muted)}
+  .left-actions{display:flex;gap:8px;align-items:center}
+  .bookmarks{display:flex;gap:6px;align-items:center}
+  .small{font-size:12px;color:var(--muted)}
+  .files-panel{position:fixed;right:18px;bottom:18px;width:360px;height:420px;background:linear-gradient(180deg,#041c24,#02161a);border-radius:12px;padding:12px;border:1px solid rgba(255,255,255,.03);box-shadow:0 20px 60px rgba(0,0,0,.6);display:none;flex-direction:column;gap:8px;z-index:40}
+  .files-panel.visible{display:flex}
+  .files-list{overflow:auto;border-radius:8px;padding:6px;background:rgba(255,255,255,.01);flex:1}
+  .file-row{display:flex;align-items:center;justify-content:space-between;padding:8px;border-bottom:1px dashed rgba(255,255,255,.02)}
+  .note{padding:8px;background:rgba(255,255,255,.02);border-radius:8px;color:var(--muted);font-size:13px}
+  /* responsive */
+  @media (max-width:760px){
+    .wrap{margin:6px}
+    .iframe-wrap{height:520px}
+    header.canvas-area{height:130px}
+    .logo{width:52px;height:52px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap" role="application" aria-label="Окулус Web Browser">
+  <header class="canvas-area">
+    <canvas id="bgCanvas" width="1200" height="320" style="display:block;width:100%;height:100%;"></canvas>
+    <div class="ui-top">
+      <div class="brand">
+        <div class="logo" id="logo">О</div>
+        <div>
+          <div class="title">Окулус</div>
+          <div class="small">Мини-браузер • Canvas UI</div>
+        </div>
+      </div>
+
+      <div style="flex:1"></div>
+
+      <div class="controls">
+        <button class="btn" id="btnBack" title="Назад">◀</button>
+        <button class="btn" id="btnForward" title="Вперёд">▶</button>
+        <button class="btn" id="btnReload" title="Перезагрузить">⟳</button>
+        <button class="btn" id="btnFiles" title="Файлы">📁</button>
+        <button class="btn primary" id="btnHome" title="Домой">🏠</button>
+      </div>
+    </div>
+
+    <div class="address-bar" role="search" aria-label="адрес">
+      <input id="address" class="address-input" placeholder="Введи адрес (напр. example.com или https://example.com) и нажми Enter" />
+      <button class="btn primary" id="goBtn">Открыть</button>
+      <div style="width:10px"></div>
+      <select id="bookmarkSelect" class="address-input" style="max-width:220px">
+        <option value="">Закладки</option>
+      </select>
+      <button class="btn" id="addBookmark">★</button>
+    </div>
+  </header>
+
+  <div class="iframe-wrap" id="iframeWrap">
+    <div class="tabs" id="tabsBar">
+      <div class="tab active" data-url="about:blank">Новая вкладка</div>
+    </div>
+
+    <iframe id="contentFrame" class="content" sandbox="allow-forms allow-scripts allow-same-origin"></iframe>
+
+    <div class="statusbar">
+      <div class="left-actions">
+        <div id="statusText" class="small">Готов</div>
+      </div>
+      <div class="right-actions small">
+        <span id="tabCount">1 вкладка</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- files panel -->
+<div class="files-panel" id="filesPanel" aria-hidden="true" role="dialog">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <div style="font-weight:800">Файлы Окулус</div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <input id="fileUpload" type="file" style="display:none" />
+      <button class="btn" id="btnUpload">Загрузить</button>
+      <button class="btn" id="btnCloseFiles">Закрыть</button>
+    </div>
+  </div>
+  <div class="note">Файлы сохраняются локально в браузере (IndexedDB). Можно открыть или скачать их на устройство.</div>
+  <div class="files-list" id="filesList" role="list"></div>
+</div>
+
+<script>
+/*
+  Окулус — мини веб-браузер (single file).
+  - Canvas: рисует анимированный фон и логотип.
+  - iframe: отображает веб-страницы (но сайты могут блокировать загрузку в iframe).
+  - вкладки (упрощённо), история назад/вперёд, закладки.
+  - файловая система — IndexedDB: сохранить загруженные файлы и скачивать их.
+  - Без внешних библиотек.
+*/
+
+/* -------------------- Canvas UI (animated background + logo) -------------------- */
+const canvas = document.getElementById('bgCanvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas(){
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.round(rect.width * devicePixelRatio);
+  canvas.height = Math.round(rect.height * devicePixelRatio);
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+}
+window.addEventListener('resize', ()=>{ resizeCanvas(); });
+
+let particles = [];
+function initParticles(){
+  particles = [];
+  const count = Math.max(20, Math.floor(window.innerWidth / 60));
+  for(let i=0;i<count;i++){
+    particles.push({
+      x: Math.random()*window.innerWidth,
+      y: Math.random()*140 + 20,
+      vx: (Math.random()-0.5)*0.6,
+      vy: (Math.random()-0.1)*0.2,
+      r: 6 + Math.random()*18,
+      hue: 180 + Math.random()*120,
+      alpha: 0.15 + Math.random()*0.4
+    });
+  }
+}
+function drawBackground(t){
+  // gradient sky
+  const w = canvas.getBoundingClientRect().width;
+  const h = canvas.getBoundingClientRect().height;
+  ctx.clearRect(0,0,w,h);
+
+  const g = ctx.createLinearGradient(0,0,w, h);
+  g.addColorStop(0, '#062633');
+  g.addColorStop(1, '#02121a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,w,h);
+
+  // moving glowing particles
+  for(const p of particles){
+    p.x += p.vx;
+    p.y += Math.sin((t/1000)+p.x*0.002)*0.3 + p.vy;
+    if(p.x<-50) p.x = w+50; if(p.x>w+50) p.x = -50;
+    ctx.beginPath();
+    const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+    grad.addColorStop(0, `hsla(${p.hue},80%,70%,${p.alpha})`);
+    grad.addColorStop(1, `hsla(${p.hue},60%,20%,0)`);
+    ctx.fillStyle = grad;
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // subtle grid lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.012)';
+  ctx.lineWidth = 1;
+  for(let i=0;i<w;i+=80){
+    ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i, h); ctx.stroke();
+  }
+  for(let j=0;j<h;j+=40){
+    ctx.beginPath(); ctx.moveTo(0,j); ctx.lineTo(w, j); ctx.stroke();
+  }
+
+  // title flare
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = 'rgba(110,230,255,0.03)';
+  ctx.fillRect(0,20,w,40);
+  ctx.restore();
+
+  // decorative "Окулус" small emblem on canvas (drawn)
+  drawLogoDecor();
+}
+function drawLogoDecor(){
+  const rect = canvas.getBoundingClientRect();
+  const cx = 70, cy = 70;
+  // outer ring
+  ctx.beginPath();
+  ctx.strokeStyle = 'rgba(107,224,255,0.12)';
+  ctx.lineWidth = 12;
+  ctx.arc(cx, cy, 34, 0, Math.PI*2);
+  ctx.stroke();
+  // inner disc
+  ctx.beginPath();
+  const grad = ctx.createLinearGradient(cx-20, cy-20, cx+20, cy+20);
+  grad.addColorStop(0, '#6be0ff');
+  grad.addColorStop(1, '#00bfff');
+  ctx.fillStyle = grad;
+  ctx.arc(cx, cy, 22, 0, Math.PI*2);
+  ctx.fill();
+
+  // letter О (simple)
+  ctx.fillStyle = 'rgba(1,10,20,0.95)';
+  ctx.font = 'bold 20px system-ui, Roboto';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('О', cx, cy+1);
+}
+
+let lastT = 0;
+function loop(t){
+  if(!lastT){ lastT = t; }
+  drawBackground(t);
+  lastT = t;
+  requestAnimationFrame(loop);
+}
+
+resizeCanvas();
+initParticles();
+requestAnimationFrame(loop);
+setTimeout(()=>{ window.dispatchEvent(new Event('resize')); }, 200);
+
+/* -------------------- Browser core (iframe, tabs, history) -------------------- */
+const frame = document.getElementById('contentFrame');
+const addressInput = document.getElementById('address');
+const goBtn = document.getElementById('goBtn');
+const btnBack = document.getElementById('btnBack');
+const btnForward = document.getElementById('btnForward');
+const btnReload = document.getElementById('btnReload');
+const btnHome = document.getElementById('btnHome');
+const tabsBar = document.getElementById('tabsBar');
+const statusText = document.getElementById('statusText');
+const tabCount = document.getElementById('tabCount');
+const bookmarkSelect = document.getElementById('bookmarkSelect');
+const addBookmarkBtn = document.getElementById('addBookmark');
+
+let tabs = []; // {id, title, url, history:[], historyPos}
+let activeTab = null;
+let tabIdCounter = 1;
+
+function createTab(url='about:blank', title='Новая вкладка'){
+  const id = 'tab-'+(tabIdCounter++);
+  const tab = { id, title, url, history:[url], historyPos:0 };
+  tabs.push(tab);
+  renderTabs();
+  activateTab(id);
+  loadUrlInTab(id, url);
+  return tab;
+}
+function renderTabs(){
+  tabsBar.innerHTML = '';
+  tabs.forEach(t=>{
+    const div = document.createElement('div');
+    div.className = 'tab' + (activeTab && activeTab.id===t.id ? ' active':'');
+    div.textContent = t.title || t.url;
+    div.dataset.id = t.id;
+    div.dataset.url = t.url;
+    div.title = t.url;
+    div.addEventListener('click', ()=> activateTab(t.id));
+    // close button on each tab (right click to close)
+    div.addEventListener('contextmenu', (e)=>{
+      e.preventDefault();
+      if(confirm('Закрыть вкладку "'+(t.title||t.url)+'"?')) closeTab(t.id);
+    });
+    tabsBar.appendChild(div);
+  });
+  // ensure at least one tab exists
+  if(tabs.length===0) createTab();
+  tabCount.textContent = tabs.length + (tabs.length===1? ' вкладка' : ' вкладки');
+}
+function activateTab(id){
+  const t = tabs.find(x=>x.id===id);
+  if(!t) return;
+  activeTab = t;
+  addressInput.value = t.url==='about:blank' ? '' : t.url;
+  frame.src = t.url==='about:blank' ? 'about:blank' : t.url;
+  // mark active
+  renderTabs();
+  statusText.textContent = 'Загружено: ' + (t.title||t.url);
+}
+function loadUrlInTab(id, rawUrl){
+  const t = tabs.find(x=>x.id===id); if(!t) return;
+  let url = rawUrl.trim();
+  if(!url) return;
+  if(!/^https?:\/\//i.test(url) && url!=='about:blank') url = 'https://'+url;
+  try{
+    t.history = t.history.slice(0, t.historyPos+1);
+    t.history.push(url);
+    t.historyPos = t.history.length-1;
+    t.url = url;
+    t.title = url;
+    activateTab(id);
+  }catch(e){
+    showStatus('Ошибка: '+e.message, true);
+  }
+}
+function closeTab(id){
+  const idx = tabs.findIndex(x=>x.id===id);
+  if(idx===-1) return;
+  tabs.splice(idx,1);
+  if(activeTab && activeTab.id===id){
+    const next = tabs[idx] || tabs[idx-1];
+    if(next) activateTab(next.id);
+  }
+  renderTabs();
+}
+function currentTab(){ return activeTab || tabs[0]; }
+
+// initialize: one tab
+createTab();
+
+/* navigation buttons */
+btnHome.addEventListener('click', ()=> {
+  const t = currentTab();
+  loadUrlInTab(t.id, 'about:blank');
+});
+goBtn.addEventListener('click', ()=> {
+  const url = addressInput.value.trim();
+  if(!url){ showStatus('Введи адрес'); return; }
+  const t = currentTab();
+  loadUrlInTab(t.id, url);
+});
+addressInput.addEventListener('keydown', (e)=>{
+  if(e.key==='Enter'){ goBtn.click(); }
+});
+btnReload.addEventListener('click', ()=> {
+  frame.src = frame.src; showStatus('Перезагружаю...');
+});
+btnBack.addEventListener('click', ()=> {
+  const t = currentTab();
+  if(t.historyPos>0){
+    t.historyPos--;
+    t.url = t.history[t.historyPos];
+    activateTab(t.id);
+  } else showStatus('Нет назад');
+});
+btnForward.addEventListener('click', ()=> {
+  const t = currentTab();
+  if(t.historyPos < t.history.length -1){
+    t.historyPos++;
+    t.url = t.history[t.historyPos];
+    activateTab(t.id);
+  } else showStatus('Нет вперёд');
+});
+
+/* iframe events: try to get title when possible */
+frame.addEventListener('load', ()=>{
+  try{
+    const doc = frame.contentDocument || frame.contentWindow.document;
+    const title = doc.title || frame.src;
+    if(activeTab){
+      activeTab.title = title;
+      activeTab.url = frame.src;
+      renderTabs();
+      addressInput.value = frame.src==='about:blank' ? '' : frame.src;
+      showStatus('Загружено: ' + title);
+    }
+  }catch(e){
+    // cross-origin, cannot access title
+    showStatus('Страница загружена (cross-origin).');
+  }
+});
+
+/* helper status */
+function showStatus(text, isError=false){
+  statusText.textContent = text;
+  statusText.style.color = isError ? '#ffb3b3' : 'var(--muted)';
+  setTimeout(()=>{ statusText.textContent = 'Готов'; statusText.style.color = ''; }, 4000);
+}
+
+/* bookmarks (simple) */
+let bookmarks = JSON.parse(localStorage.getItem('oculus_bookmarks')||'[]');
+function renderBookmarks(){
+  bookmarkSelect.innerHTML = '<option value="">Закладки</option>';
+  bookmarks.forEach(b=>{
+    const o = document.createElement('option');
+    o.value = b.url; o.textContent = b.title || b.url;
+    bookmarkSelect.appendChild(o);
+  });
+}
+bookmarkSelect.addEventListener('change', ()=> {
+  if(bookmarkSelect.value) {
+    addressInput.value = bookmarkSelect.value;
+    goBtn.click();
+    bookmarkSelect.value = '';
+  }
+});
+addBookmarkBtn.addEventListener('click', ()=>{
+  const url = addressInput.value.trim() || (activeTab && activeTab.url) || '';
+  if(!url){ showStatus('Нечего сохранять'); return; }
+  const title = prompt('Название закладки', url) || url;
+  bookmarks.push({title, url});
+  localStorage.setItem('oculus_bookmarks', JSON.stringify(bookmarks));
+  renderBookmarks();
+  showStatus('Закладка добавлена');
+});
+renderBookmarks();
+
+/* keyboard: Ctrl+T new tab, Ctrl+W close, Esc hide files */
+document.addEventListener('keydown', (e)=>{
+  if(e.ctrlKey && e.key.toLowerCase()==='t'){ createTab(); }
+  if(e.ctrlKey && e.key.toLowerCase()==='w'){ if(activeTab) closeTab(activeTab.id); }
+  if(e.key==='Escape'){ hideFilesPanel(); }
+});
+
+/* -------------------- Files (IndexedDB) -------------------- */
+const DB_NAME = 'oculus_fs';
+const STORE = 'files';
+let dbPromise = null;
+function openDB(){
+  if(dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve,reject)=>{
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = e => {
+      const db = e.target.result;
+      if(!db.objectStoreNames.contains(STORE)){
+        db.createObjectStore(STORE, { keyPath: 'name' });
+      }
+    };
+    r.onsuccess = ()=> resolve(r.result);
+    r.onerror = ()=> reject(r.error);
+  });
+  return dbPromise;
+}
+async function saveFile(name, blob){
+  const db = await openDB();
+  return new Promise((res, rej)=>{
+    const tx = db.transaction(STORE,'readwrite');
+    const store = tx.objectStore(STORE);
+    const obj = { name, blob, size: blob.size, type: blob.type||'', date: Date.now() };
+    const r = store.put(obj);
+    r.onsuccess = ()=> res();
+    r.onerror = ()=> rej(r.error);
+  });
+}
+async function listFiles(){
+  const db = await openDB();
+  return new Promise((res, rej)=>{
+    const tx = db.transaction(STORE,'readonly');
+    const store = tx.objectStore(STORE);
+    const a = store.getAll();
+    a.onsuccess = ()=> res(a.result || []);
+    a.onerror = ()=> rej(a.error);
+  });
+}
+async function getFile(name){
+  const db = await openDB();
+  return new Promise((res, rej)=>{
+    const tx = db.transaction(STORE,'readonly');
+    const store = tx.objectStore(STORE);
+    const r = store.get(name);
+    r.onsuccess = ()=> res(r.result);
+    r.onerror = ()=> rej(r.error);
+  });
+}
+async function deleteFile(name){
+  const db = await openDB();
+  return new Promise((res, rej)=>{
+    const tx = db.transaction(STORE,'readwrite');
+    const store = tx.objectStore(STORE);
+    const r = store.delete(name);
+    r.onsuccess = ()=> res();
+    r.onerror = ()=> rej(r.error);
+  });
+}
+
+/* files UI */
+const btnFiles = document.getElementById('btnFiles');
+const filesPanel = document.getElementById('filesPanel');
+const filesList = document.getElementById('filesList');
+const btnUpload = document.getElementById('btnUpload');
+const fileUploadInput = document.getElementById('fileUpload');
+const btnCloseFiles = document.getElementById('btnCloseFiles');
+
+btnFiles.addEventListener('click', toggleFilesPanel);
+btnCloseFiles.addEventListener('click', hideFilesPanel);
+btnUpload.addEventListener('click', ()=> fileUploadInput.click());
+fileUploadInput.addEventListener('change', async (e)=>{
+  const f = e.target.files[0];
+  if(!f) return;
+  await saveFile(f.name, f);
+  showStatus('Файл загружен: '+f.name);
+  await renderFilesList();
+  e.target.value = '';
+});
+
+async function toggleFilesPanel(){
+  if(filesPanel.classList.contains('visible')) hideFilesPanel(); else { filesPanel.classList.add('visible'); filesPanel.setAttribute('aria-hidden','false'); await renderFilesList(); }
+}
+function hideFilesPanel(){ filesPanel.classList.remove('visible'); filesPanel.setAttribute('aria-hidden','true'); }
+
+async function renderFilesList(){
+  const arr = await listFiles();
+  filesList.innerHTML = '';
+  if(arr.length===0){ filesList.innerHTML = '<div class="note">Нет файлов</div>'; return; }
+  arr.sort((a,b)=>b.date - a.date).forEach(item=>{
+    const row = document.createElement('div'); row.className = 'file-row';
+    const left = document.createElement('div'); left.innerHTML = `<div style="font-weight:700">${item.name}</div><div class="small">${item.type || 'unknown'} • ${formatBytes(item.size)}</div>`;
+    const actions = document.createElement('div');
+    actions.style.display = 'flex'; actions.style.gap = '8px';
+    const openBtn = document.createElement('button'); openBtn.className='btn'; openBtn.textContent='Открыть';
+    openBtn.addEventListener('click', async ()=>{
+      const rec = await getFile(item.name);
+      if(!rec){ showStatus('Не найден'); return; }
+      const url = URL.createObjectURL(rec.blob);
+      window.open(url,'_blank');
+      showStatus('Открыл файл в новой вкладке');
+    });
+    const saveBtn = document.createElement('button'); saveBtn.className='btn'; saveBtn.textContent='Скачать';
+    saveBtn.addEventListener('click', async ()=>{
+      const rec = await getFile(item.name);
+      if(!rec) return;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(rec.blob); a.download = item.name; document.body.appendChild(a); a.click(); a.remove();
+      showStatus('Скачивание началось');
+    });
+    const delBtn = document.createElement('button'); delBtn.className='btn'; delBtn.textContent='Удалить';
+    delBtn.addEventListener('click', async ()=>{
+      if(confirm('Удалить '+item.name+'?')){ await deleteFile(item.name); await renderFilesList(); showStatus('Удалено'); }
+    });
+    actions.appendChild(openBtn); actions.appendChild(saveBtn); actions.appendChild(delBtn);
+    row.appendChild(left); row.appendChild(actions);
+    filesList.appendChild(row);
+  });
+}
+
+/* -------------------- Simple downloader: fetch URL and save to DB -------------------- */
+/* We'll provide a small UI via prompt for quick download */
+async function quickDownload(){
+  const url = prompt('Вставь прямой URL на файл для скачивания (CORS может блокировать некоторые):');
+  if(!url) return;
+  try{
+    showStatus('Запрос к '+url+' ...');
+    const resp = await fetch(url);
+    if(!resp.ok) throw new Error('Сервер ответил '+resp.status);
+    const blob = await resp.blob();
+    // guess filename
+    let fname = 'file';
+    try{
+      const u = new URL(url);
+      fname = u.pathname.split('/').filter(Boolean).pop() || fname;
+    }catch(e){}
+    // content-disposition parse
+    const cd = resp.headers.get('Content-Disposition');
+    if(cd){
+      const m = cd.match(/filename\*?=(?:UTF-8'')?["']?([^;"']+)/);
+      if(m) fname = decodeURIComponent(m[1]);
+    }
+    await saveFile(fname, blob);
+    showStatus('Файл сохранён: '+fname);
+    await renderFilesList();
+  }catch(e){
+    showStatus('Ошибка загрузки: '+e.message, true);
+  }
+}
+// add to menu: double-click logo quick download
+document.getElementById('logo').addEventListener('dblclick', quickDownload);
+
+/* -------------------- Utilities -------------------- */
+function formatBytes(n){
+  if(!n) return '0 B';
+  const units = ['B','KB','MB','GB','TB'];
+  let i=0; while(n>=1024 && i<units.length-1){ n /= 1024; i++; }
+  return n.toFixed(i?2:0)+' '+units[i];
+}
+
+/* -------------------- Initial hints & helpers -------------------- */
+showStatus('Окулус готов — двойной клик по логотипу: быстрый загрузчик файлов. Ctrl+T: новая вкладка, Ctrl+W: закрыть вкладку.');
+
+</script>
+</body>
+</html>
